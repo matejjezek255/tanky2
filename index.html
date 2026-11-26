@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tanky proti sobě</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #17221b;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+h1 { color: #a8d878; }
+canvas {
+  background: #536b42;
+  border: 4px solid #a8d878;
+  max-width: 96vw;
+  width: 900px;
+  height: auto;
+}
+.info {
+  display: flex;
+  justify-content: center;
+  gap: 35px;
+  flex-wrap: wrap;
+  margin: 12px;
+  font-weight: bold;
+}
+button {
+  background: #a8d878;
+  color: #17221b;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 25px;
+  font-size: 17px;
+  font-weight: bold;
+  cursor: pointer;
+  margin: 12px;
+}
+</style>
+</head>
+<body>
+
+<h1>🚜 TANKY PROTI SOBĚ</h1>
+
+<div class="info">
+  <span>🔵 Modrý tank: <span id="s1">0</span></span>
+  <span>🔴 Červený tank: <span id="s2">0</span></span>
+</div>
+
+<canvas id="game" width="900" height="600"></canvas>
+
+<div>
+  <button onclick="restart()">NOVÁ HRA</button>
+</div>
+
+<p>Modrý: WASD + Q | Červený: šipky + ENTER</p>
+<p id="message">Bojujte! Kdo získá 5 bodů, vyhrává!</p>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const keys = {};
+let bullets = [];
+let score1 = 0;
+let score2 = 0;
+let gameOver = false;
+
+const walls = [
+  {x:200,y:130,w:100,h:35},
+  {x:600,y:130,w:100,h:35},
+  {x:200,y:420,w:100,h:35},
+  {x:600,y:420,w:100,h:35},
+  {x:400,y:250,w:100,h:100}
+];
+
+function tank(x,y,color,angle,controls) {
+  return {
+    x,y,color,angle,
+    hp: 3,
+    cooldown: 0,
+    controls
+  };
+}
+
+let t1, t2;
+
+function restart() {
+  t1 = tank(100,300,"#2196f3",0,
+    {up:"w",down:"s",left:"a",right:"d",fire:"q"});
+  t2 = tank(800,300,"#f44336",Math.PI,
+    {up:"arrowup",down:"arrowdown",
+     left:"arrowleft",right:"arrowright",fire:"enter"});
+  bullets = [];
+  gameOver = false;
+  document.getElementById("message").textContent =
+    "Bojujte! Kdo získá 5 bodů, vyhrává!";
+}
+
+document.addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase()))
+    e.preventDefault();
+});
+document.addEventListener("keyup", e => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+function blocked(x,y) {
+  if(x < 25 || x > 875 || y < 25 || y > 575)
+    return true;
+
+  return walls.some(w =>
+    x+18 > w.x && x-18 < w.x+w.w &&
+    y+18 > w.y && y-18 < w.y+w.h
+  );
+}
+
+function moveTank(t) {
+  if(t.cooldown > 0) t.cooldown--;
+
+  let c = t.controls;
+  if(keys[c.left]) t.angle -= 0.055;
+  if(keys[c.right]) t.angle += 0.055;
+
+  let speed = 0;
+  if(keys[c.up]) speed = 2.8;
+  if(keys[c.down]) speed = -2.2;
+
+  let nx = t.x + Math.cos(t.angle)*speed;
+  let ny = t.y + Math.sin(t.angle)*speed;
+
+  if(!blocked(nx,t.y)) t.x = nx;
+  if(!blocked(t.x,ny)) t.y = ny;
+
+  if(keys[c.fire] && t.cooldown === 0) {
+    bullets.push({
+      x: t.x + Math.cos(t.angle)*25,
+      y: t.y + Math.sin(t.angle)*25,
+      vx: Math.cos(t.angle)*6,
+      vy: Math.sin(t.angle)*6,
+      owner: t
+    });
+    t.cooldown = 35;
+  }
+}
+
+function drawTank(t) {
+  ctx.save();
+  ctx.translate(t.x,t.y);
+  ctx.rotate(t.angle);
+
+  ctx.fillStyle = "#26352b";
+  ctx.fillRect(-23,-17,46,34);
+
+  ctx.fillStyle = t.color;
+  ctx.fillRect(-17,-13,34,26);
+
+  ctx.fillStyle = "#222";
+  ctx.fillRect(0,-5,33,10);
+
+  ctx.beginPath();
+  ctx.arc(0,0,10,0,Math.PI*2);
+  ctx.fillStyle = t.color;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawWalls() {
+  walls.forEach(w => {
+    ctx.fillStyle = "#343b32";
+    ctx.fillRect(w.x,w.y,w.w,w.h);
+    ctx.strokeStyle = "#78846d";
+    ctx.strokeRect(w.x,w.y,w.w,w.h);
+  });
+}
+
+function drawBullets() {
+  bullets.forEach(b => {
+    ctx.beginPath();
+    ctx.arc(b.x,b.y,6,0,Math.PI*2);
+    ctx.fillStyle = "#ffeb3b";
+    ctx.fill();
+  });
+}
+
+function updateBullets() {
+  bullets = bullets.filter(b => {
+    b.x += b.vx;
+    b.y += b.vy;
+
+    if(blocked(b.x,b.y)) return false;
+
+    let target = b.owner === t1 ? t2 : t1;
+
+    if(Math.hypot(b.x-target.x,b.y-target.y)<22) {
+      target.hp--;
+
+      if(target.hp <= 0) {
+        if(target === t1) score2++;
+        else score1++;
+
+        document.getElementById("s1").textContent = score1;
+        document.getElementById("s2").textContent = score2;
+
+        if(score1 >= 5 || score2 >= 5) {
+          gameOver = true;
+          document.getElementById("message").textContent =
+            (score1 >= 5 ? "🔵 MODRÝ" : "🔴 ČERVENÝ") +
+            " TANK VYHRÁL!";
+        } else {
+          restartRound();
+        }
+      }
+      return false;
+    }
+
+    return b.x>0 && b.x<900 && b.y>0 && b.y<600;
+  });
+}
+
+function restartRound() {
+  let a = score1;
+  let b = score2;
+  restart();
+  score1 = a;
+  score2 = b;
+  document.getElementById("s1").textContent = score1;
+  document.getElementById("s2").textContent = score2;
+}
+
+function draw() {
+  ctx.clearRect(0,0,900,600);
+
+  // Tráva
+  ctx.fillStyle = "#536b42";
+  ctx.fillRect(0,0,900,600);
+
+  // Dekorace
+  ctx.fillStyle = "#71845a";
+  for(let x=20;x<900;x+=60)
+    for(let y=20;y<600;y+=60)
+      ctx.fillRect(x,y,2,2);
+
+  drawWalls();
+  drawTank(t1);
+  drawTank(t2);
+  drawBullets();
+
+  ctx.fillStyle = "white";
+  ctx.font = "16px Arial";
+  ctx.fillText("HP: "+t1.hp,20,25);
+  ctx.fillText("HP: "+t2.hp,810,25);
+}
+
+function loop() {
+  if(!gameOver) {
+    moveTank(t1);
+    moveTank(t2);
+    updateBullets();
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+restart();
+loop();
+</script>
+</body>
+</html>
